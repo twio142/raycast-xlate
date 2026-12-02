@@ -22,7 +22,18 @@ Type **Translate**, press Tab, enter the text, and press Return. Optionally Tab 
 | ⌃1 … ⌃9 | Copy translation 1 … 9                        |
 | ⌘K      | All copy actions, including the original text |
 
-To translate something else, type it into the search bar on the results page and press Return.
+### On the results page
+
+Type into the search bar and press Return:
+
+| You type       | It translates                                            |
+| -------------- | -------------------------------------------------------- |
+| `new text`     | `new text`                                               |
+| `/ja new text` | `new text` into Japanese                                 |
+| `/ja`          | the current text again, into Japanese                    |
+| `/swap`        | the first translation back, with the languages exchanged |
+
+The `/` forms only work when From and To were left empty, and the `/ja new text` form works at launch too. Nothing runs when the text is already in that language, or when source and target would be the same.
 
 ### Translate the selection
 
