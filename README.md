@@ -1,6 +1,6 @@
 # Raycast Xlate
 
-Translate text with several services at once from Raycast or Tinycast, using the `xlate` CLI. All results appear side by side, and any one of them is a keystroke away from your clipboard.
+Translate text with several services at once from Raycast or Tinycast, using the [`xlate`](https://github.com/twio142/xlate) CLI. All results appear side by side, and any one of them is a keystroke away from your clipboard.
 
 ## Setup
 
