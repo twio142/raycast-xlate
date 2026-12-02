@@ -50,6 +50,26 @@ async function readHistory(): Promise<Entry[]> {
     .reverse();
 }
 
+function sameEntry(a: Pick<Entry, 'time' | 'query'>, b: Pick<Entry, 'time' | 'query'>): boolean {
+  return a.time === b.time && a.query === b.query;
+}
+
+// Removes the entry's line from the history file. The line number is checked against the entry's
+// contents first, so a file changed since it was read never loses the wrong line.
+async function deleteFromHistory(entry: Entry): Promise<void> {
+  const file = historyPath();
+  const lines = (await fs.readFile(file, 'utf8')).split('\n');
+  const index = Number(entry.id);
+  const found = parseLine(lines[index] ?? '', index);
+  if (!found || !sameEntry(found, entry))
+    throw new Error('The history file changed since it was read');
+  lines.splice(index, 1);
+  // Write a sibling file and rename it over the original, so a failed write leaves history intact.
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, lines.join('\n'), 'utf8');
+  await fs.rename(tmp, file);
+}
+
 function formatTime(time: string): string {
   const date = new Date(time);
   return Number.isNaN(date.getTime())
@@ -208,6 +228,30 @@ export default function Command() {
     }
   }
 
+  // Entries kept only for this session (ids starting with "new-") are not in the file: they just leave the list.
+  async function remove(entry: Entry) {
+    const list = visible ?? [];
+    const at = list.findIndex(e => e.id === entry.id);
+    // Select the next older entry, or the newer one when the last is deleted.
+    const neighbor = list[at + 1] ?? list[at - 1];
+    try {
+      let next: Entry[];
+      if (entry.id.startsWith('new-')) {
+        next = (entries ?? []).filter(e => e.id !== entry.id);
+      } else {
+        await deleteFromHistory(entry);
+        // Line numbers after the deleted one shift: reload, then keep the session-only entries on top.
+        const kept = (entries ?? []).filter(e => e.id.startsWith('new-'));
+        next = [...kept, ...await readHistory()];
+      }
+      setEntries(next);
+      setSelectedId(neighbor && next.find(e => sameEntry(e, neighbor))?.id);
+      await showToast({ style: Toast.Style.Success, title: 'Entry deleted' });
+    } catch (err) {
+      await showToast({ style: Toast.Style.Failure, title: 'Can\'t delete entry', message: errorMessage(err) });
+    }
+  }
+
   return (
     <List
       isLoading={entries === undefined || running}
@@ -284,6 +328,10 @@ export default function Command() {
                 translateTitle={p?.label}
                 query={entry.query}
                 output={entry}
+                // Not while translating: run() counts entries to tell whether xlate wrote history.
+                onDelete={running
+                  ? undefined
+                  : () => remove(entry)}
               />
             )}
           />

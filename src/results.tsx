@@ -28,11 +28,13 @@ export function ResultActions({
   translateTitle = 'Translate',
   query,
   output,
+  onDelete,
 }: {
   onTranslate?: () => void
   translateTitle?: string
   query?: string
   output?: XlateOutput
+  onDelete?: () => void
 }) {
   // Keep each result's panel position, so ⌃n matches the number shown in the panel.
   const results = (output?.translations ?? [])
@@ -75,6 +77,17 @@ export function ResultActions({
         ))}
         {query !== undefined && (onTranslate || first) && <Action.CopyToClipboard title="Copy Query" content={query} />}
       </ActionPanel.Section>
+      {onDelete && (
+        <ActionPanel.Section>
+          <Action
+            title="Delete Entry"
+            icon={Icon.Trash}
+            style={Action.Style.Destructive}
+            shortcut={{ modifiers: ['ctrl'], key: 'x' }}
+            onAction={onDelete}
+          />
+        </ActionPanel.Section>
+      )}
     </ActionPanel>
   );
 }
