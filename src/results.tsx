@@ -9,8 +9,8 @@ export function translationsMarkdown(output: XlateOutput): string {
         ? literal(t.translation)
         : `⚠ ${literal(t.error ?? 'No translation')}`;
       const label = i < 9
-        ? `*${literal(t.service)} · ⌃${i + 1}*`
-        : `*${literal(t.service)}*`;
+        ? `\`${t.service} · ⌃${i + 1}\``
+        : `\`${t.service}\``;
       return `${body}\n\n${label}`;
     })
     .join('\n\n---\n\n');
