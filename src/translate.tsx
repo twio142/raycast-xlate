@@ -1,17 +1,22 @@
 import type { LaunchProps } from '@raycast/api';
-import type { XlateOutput } from './xlate';
-import { getSelectedText, Icon, List, showToast, Toast } from '@raycast/api';
+import type { XlateOutput, XlateRun } from './xlate';
+import { clearSearchBar, getSelectedText, Icon, List, showToast, Toast } from '@raycast/api';
 import { useEffect, useRef, useState } from 'react';
 import { isLanguage, isSwap, languageName, retarget, sameLanguage } from './lang';
 import { literal, ResultActions, translationsMarkdown } from './results';
-import { runXlate } from './xlate';
+import { runXlate, XlateError } from './xlate';
 
 interface Args { text: string, source: string, target: string }
 
 // Text exactly equal to this means "translate the text selected in the app Tinycast/Raycast opened over".
 const SELECTION = '__SELECTION__';
 
-type State = { status: 'running' } | { status: 'done', output: XlateOutput } | { status: 'failed', message: string };
+// While running, `output` is what xlate has reported so far. After a timeout or a crash once xlate
+// had started, it keeps the finished results.
+type State
+  = | { status: 'running', output?: XlateOutput }
+    | { status: 'done', output: XlateOutput }
+    | { status: 'failed', message: string, output?: XlateOutput };
 
 // The text being shown on the left and its results on the right.
 interface Current { text: string, from: string, to: string, state: State }
@@ -45,6 +50,7 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
   const started = useRef(false);
   // Only the latest run may update the screen.
   const runId = useRef(0);
+  const run = useRef<XlateRun>(undefined);
 
   // Language prefixes only apply when From and To were both left empty at launch.
   const prefixesEnabled = !props.arguments.source && !props.arguments.target;
@@ -71,10 +77,8 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
       noop: true,
     });
     if (prefixesEnabled) {
-      // The languages of what's on screen: xlate's answer once done, else what was requested.
-      const output = current?.state.status === 'done'
-        ? current.state.output
-        : undefined;
+      // The languages of what's on screen: xlate's answer once known, else what was requested.
+      const output = current?.state.output;
       const shownFrom = output?.source_lang ?? current?.from;
       const shownTo = output?.target_lang ?? current?.to;
 
@@ -133,7 +137,12 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
     if (noop)
       return p;
 
+    // Stop the running xlate first: a stopped run writes no history and is never shown.
+    run.current?.stop();
     const id = ++runId.current;
+    // Tinycast ignores a changed searchText prop; clearSearchBar empties the field there too.
+    if (searchText)
+      clearSearchBar().catch(() => undefined);
     setSearchText('');
     setCurrent({
       text,
@@ -141,7 +150,17 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
       to,
       state: { status: 'running' },
     });
-    runXlate(text, from, to).then(
+    run.current = runXlate(text, from, to, (output) => {
+      if (id === runId.current) {
+        setCurrent({
+          text,
+          from,
+          to,
+          state: { status: 'running', output },
+        });
+      }
+    });
+    run.current.done.then(
       output => id === runId.current && setCurrent({
         text,
         from,
@@ -149,16 +168,24 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
         state: { status: 'done', output },
       }),
       (err) => {
-        if (id !== runId.current)
+        if (id !== runId.current || (err instanceof XlateError && err.reason === 'stopped'))
           return;
         const message = errorMessage(err);
         setCurrent({
           text,
           from,
           to,
-          state: { status: 'failed', message },
+          state: {
+            status: 'failed',
+            message,
+            output: err instanceof XlateError
+              ? err.output
+              : undefined,
+          },
         });
-        showToast({ style: Toast.Style.Failure, title: 'Translation failed', message });
+        if (err instanceof XlateError && err.reason === 'timeout')
+          showToast({ style: Toast.Style.Failure, title: 'Translation timed out' });
+        else showToast({ style: Toast.Style.Failure, title: 'Translation failed', message });
       },
     );
     return p;
@@ -199,9 +226,8 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
   }, []);
 
   const pending = searchText.trim();
-  const output = current?.state.status === 'done'
-    ? current.state.output
-    : undefined;
+  // Partial while running; ResultActions only offers the finished results.
+  const output = current?.state.output;
 
   return (
     <List
@@ -248,10 +274,11 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
   );
 }
 
+// Until xlate reports its services there is one `Translating…`; after that, one block per service.
 function detailMarkdown(state: State): string {
-  if (state.status === 'running')
-    return 'Translating…';
+  if (state.output)
+    return translationsMarkdown(state.output);
   if (state.status === 'failed')
     return literal(state.message);
-  return translationsMarkdown(state.output);
+  return 'Translating…';
 }

@@ -2,11 +2,11 @@ import type { XlateOutput } from './xlate';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { Color, Icon, List, showToast, Toast } from '@raycast/api';
+import { clearSearchBar, Color, Icon, List, showToast, Toast } from '@raycast/api';
 import { useEffect, useRef, useState } from 'react';
 import { isSwap, languageName, retarget, sameLanguage } from './lang';
 import { ResultActions, translationsMarkdown } from './results';
-import { runXlate } from './xlate';
+import { runXlate, XlateError } from './xlate';
 
 // One line of xlate's history.jsonl: the xlate output plus when and what was translated.
 // `id` is the line number, which stays the same across reloads because xlate only appends.
@@ -108,6 +108,11 @@ function plan(entry: Entry, input: string): Plan | undefined {
   };
 }
 
+// The translation running from this command, shown at the top while its results arrive.
+interface Pending { query: string, output?: XlateOutput }
+
+const PENDING_ID = 'pending';
+
 // A "/" with no space after it may be the start of a command: keep the list (and the selection) as is.
 const COMMANDISH = /^\s*\/\S*\s*$/;
 
@@ -123,6 +128,7 @@ export default function Command() {
   const [selectedId, setSelectedId] = useState<string>();
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
+  const [pending, setPending] = useState<Pending>();
 
   useEffect(() => {
     readHistory().then(setEntries, (err) => {
@@ -141,9 +147,17 @@ export default function Command() {
       return;
     runningRef.current = true;
     setRunning(true);
+    const previousId = selectedId;
+    // Tinycast ignores a changed searchText or selectedItemId prop. clearSearchBar empties the field
+    // and scrolls to the top, where the pending entry is; the props cover Raycast.
+    clearSearchBar({ forceScrollToTop: true }).catch(() => undefined);
+    setSearchText('');
+    setPending({ query: p.text });
+    setSelectedId(PENDING_ID);
     const toast = await showToast({ style: Toast.Style.Animated, title: `${p.label}…` });
     try {
-      const output = await runXlate(p.text, p.from, p.to);
+      const output = await runXlate(p.text, p.from, p.to, partial => setPending({ query: p.text, output: partial })).done;
+      // The pending item stays until the reloaded entry replaces it, so the selection never points at nothing.
       const before = entries?.length ?? 0;
       let next = await readHistory().catch(() => entries ?? []);
       // With history turned off, xlate wrote nothing: show the result anyway, for this session.
@@ -158,14 +172,36 @@ export default function Command() {
           ...(entries ?? []),
         ];
       }
+      setPending(undefined);
       setEntries(next);
-      setSearchText('');
       setSelectedId(next[0].id);
       toast.hide();
     } catch (err) {
+      setPending(undefined);
       toast.style = Toast.Style.Failure;
-      toast.title = 'Translation failed';
-      toast.message = errorMessage(err);
+      if (err instanceof XlateError && err.reason === 'timeout') {
+        toast.title = 'Translation timed out';
+        // A killed xlate writes no history: keep the finished results for this session so they can be copied.
+        const output = err.output;
+        if (output) {
+          const id = `new-${Date.now()}`;
+          setEntries(prev => [
+            {
+              ...output,
+              id,
+              time: new Date().toISOString(),
+              query: p.text,
+            },
+            ...(prev ?? []),
+          ]);
+          setSelectedId(id);
+          return;
+        }
+      } else {
+        toast.title = 'Translation failed';
+        toast.message = errorMessage(err);
+      }
+      setSelectedId(previousId);
     } finally {
       runningRef.current = false;
       setRunning(false);
@@ -175,7 +211,7 @@ export default function Command() {
   return (
     <List
       isLoading={entries === undefined || running}
-      isShowingDetail={!!visible?.length}
+      isShowingDetail={!!visible?.length || !!pending}
       filtering={false}
       searchText={searchText}
       onSearchTextChange={setSearchText}
@@ -192,6 +228,26 @@ export default function Command() {
             : 'No translation history'}
         description={error}
       />
+      {pending && (
+        <List.Item
+          key={PENDING_ID}
+          id={PENDING_ID}
+          title={pending.query}
+          icon={Icon.Text}
+          accessories={pending.output
+            ? [
+                { text: `${pending.output.source_lang} → ${pending.output.target_lang}` },
+              ]
+            : undefined}
+          detail={(
+            <List.Item.Detail markdown={pending.output
+              ? translationsMarkdown(pending.output)
+              : 'Translating…'}
+            />
+          )}
+          actions={<ResultActions query={pending.query} output={pending.output} />}
+        />
+      )}
       {visible?.map((entry) => {
         const p = entry.id === selectedId
           ? plan(entry, searchText)

@@ -2,12 +2,17 @@ import type { XlateOutput } from './xlate';
 import { Action, ActionPanel, Icon } from '@raycast/api';
 
 // One result per service, separated by rules; ⌃n labels match the copy shortcuts in ResultActions.
+// A service still running shows its text so far, or `Translating…` before it has any.
 export function translationsMarkdown(output: XlateOutput): string {
   return output.translations
     .map((t, i) => {
-      const body = t.translation !== null
-        ? literal(t.translation)
-        : `⚠ ${literal(t.error ?? 'No translation')}`;
+      const body = t.pending
+        ? t.draft
+          ? `${literal(t.draft)}…`
+          : 'Translating…'
+        : t.translation !== null
+          ? literal(t.translation)
+          : `⚠ ${literal(t.error ?? 'No translation')}`;
       const label = i < 9
         ? `\`${t.service} · ⌃${i + 1}\``
         : `\`${t.service}\``;
@@ -16,8 +21,8 @@ export function translationsMarkdown(output: XlateOutput): string {
     .join('\n\n---\n\n');
 }
 
-// Return translates when there is typed text (onTranslate), otherwise copies the first translation.
-// ⌃1–⌃9 copy the current results either way.
+// Return translates when there is typed text (onTranslate), otherwise copies the first finished translation.
+// ⌃1–⌃9 copy the finished results either way; text still arriving can't be copied.
 export function ResultActions({
   onTranslate,
   translateTitle = 'Translate',
@@ -31,7 +36,11 @@ export function ResultActions({
 }) {
   // Keep each result's panel position, so ⌃n matches the number shown in the panel.
   const results = (output?.translations ?? [])
-    .map((t, i) => ({ service: t.service, text: t.translation, position: i + 1 }))
+    .map((t, i) => ({
+      service: t.service,
+      text: t.pending ? null : t.translation,
+      position: i + 1,
+    }))
     .filter((r): r is { service: string, text: string, position: number } => r.text !== null);
   const first = results[0];
 
