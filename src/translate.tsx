@@ -9,8 +9,8 @@ const SELECTION = "__SELECTION__";
 
 type State = { status: "running" } | { status: "done"; output: XlateOutput } | { status: "failed"; message: string };
 
-// The query is unknown until the selection has been read.
-type Query = { status: "resolving" } | { status: "empty"; reason?: string } | { status: "ready"; text: string };
+// The text being shown on the left and its results on the right.
+type Current = { text: string; state: State };
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -21,62 +21,90 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
   const source = props.arguments.source || "auto";
   const target = props.arguments.target || "auto";
 
-  const [query, setQuery] = useState<Query>({ status: "resolving" });
-  const [state, setState] = useState<State>({ status: "running" });
+  const [resolving, setResolving] = useState(true);
+  // Why there is nothing to translate at launch (e.g. no selection), shown until the first search.
+  const [emptyReason, setEmptyReason] = useState<string>();
+  const [current, setCurrent] = useState<Current>();
+  const [searchText, setSearchText] = useState("");
   const started = useRef(false);
+  // Only the latest run may update the screen.
+  const runId = useRef(0);
+
+  function translate(text: string) {
+    const id = ++runId.current;
+    setSearchText("");
+    setCurrent({ text, state: { status: "running" } });
+    runXlate(text, source, target).then(
+      (output) => id === runId.current && setCurrent({ text, state: { status: "done", output } }),
+      (err) => {
+        if (id !== runId.current) return;
+        const message = errorMessage(err);
+        setCurrent({ text, state: { status: "failed", message } });
+        showToast({ style: Toast.Style.Failure, title: "Translation failed", message });
+      },
+    );
+  }
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
 
-    async function resolveText(): Promise<Query> {
+    async function resolveText(): Promise<{ text?: string; reason?: string }> {
       const arg = props.arguments.text;
-      if (arg !== SELECTION) return arg.trim() === "" ? { status: "empty" } : { status: "ready", text: arg };
+      if (arg !== SELECTION) return { text: arg };
       try {
-        const selected = await getSelectedText();
-        return selected.trim() === "" ? { status: "empty", reason: "No text selected" } : { status: "ready", text: selected };
+        return { text: await getSelectedText(), reason: "No text selected" };
       } catch (err) {
-        return { status: "empty", reason: errorMessage(err) };
+        // Tinycast reports a missing selection as "getSelectedText (no selection) is not supported…";
+        // only a missing permission is worth surfacing, everything else just means nothing to read.
+        const accessibility = /accessibility/i.test(errorMessage(err));
+        return { reason: accessibility ? "Allow Accessibility access to read the selection" : "No text selected" };
       }
     }
 
-    // Deeplinks and quicklinks can launch the command with empty text; never call xlate then.
-    resolveText().then((q) => {
-      setQuery(q);
-      if (q.status !== "ready") return;
-      runXlate(q.text, source, target).then(
-        (output) => setState({ status: "done", output }),
-        (err) => {
-          const message = errorMessage(err);
-          setState({ status: "failed", message });
-          showToast({ style: Toast.Style.Failure, title: "Translation failed", message });
-        },
-      );
+    // Empty text (from a deeplink, quicklink or an empty selection) never calls xlate; the user types instead.
+    resolveText().then(({ text, reason }) => {
+      setResolving(false);
+      if (text && text.trim() !== "") translate(text);
+      else setEmptyReason(reason);
     });
   }, []);
 
-  if (query.status === "resolving") return <List isLoading />;
-
-  if (query.status === "empty") {
-    return (
-      <List>
-        <List.EmptyView icon={Icon.Text} title="Nothing to translate" description={query.reason} />
-      </List>
-    );
-  }
-
-  const text = query.text;
-  const output = state.status === "done" ? state.output : undefined;
+  const pending = searchText.trim();
+  const output = current?.state.status === "done" ? current.state.output : undefined;
 
   return (
-    <List isLoading={state.status === "running"} isShowingDetail filtering={false}>
-      <List.Item
-        title={text}
-        icon={Icon.Text}
-        accessories={output ? [{ text: `${output.source_lang} → ${output.target_lang}` }] : undefined}
-        detail={<List.Item.Detail markdown={detailMarkdown(state)} />}
-        actions={<CopyActions query={text} output={output} />}
-      />
+    <List
+      isLoading={resolving || current?.state.status === "running"}
+      isShowingDetail={!!current}
+      filtering={false}
+      searchText={searchText}
+      onSearchTextChange={setSearchText}
+      searchBarPlaceholder={current ? "Type new text to translate" : "Type text to translate"}
+      selectedItemId={pending ? "translate" : "current"}
+    >
+      {!resolving && !current && !pending && (
+        <List.EmptyView icon={Icon.Text} title="Type text to translate" description={emptyReason} />
+      )}
+      {pending && (
+        <List.Item
+          id="translate"
+          title={`Translate "${pending}"`}
+          icon={Icon.Globe}
+          detail={<List.Item.Detail markdown={current ? detailMarkdown(current.state) : ""} />}
+          actions={<ResultActions onTranslate={() => translate(searchText)} current={current} output={output} />}
+        />
+      )}
+      {current && (
+        <List.Item
+          id="current"
+          title={current.text}
+          icon={Icon.Text}
+          accessories={output ? [{ text: `${output.source_lang} → ${output.target_lang}` }] : undefined}
+          detail={<List.Item.Detail markdown={detailMarkdown(current.state)} />}
+          actions={<ResultActions current={current} output={output} />}
+        />
+      )}
     </List>
   );
 }
@@ -93,7 +121,17 @@ function detailMarkdown(state: State): string {
     .join("\n\n---\n\n");
 }
 
-function CopyActions({ query, output }: { query: string; output?: XlateOutput }) {
+// Return translates when there is typed text (onTranslate), otherwise copies the first translation.
+// ⌃1–⌃9 copy the current results either way.
+function ResultActions({
+  onTranslate,
+  current,
+  output,
+}: {
+  onTranslate?: () => void;
+  current?: Current;
+  output?: XlateOutput;
+}) {
   // Keep each result's panel position, so ⌃n matches the number shown in the panel.
   const results = (output?.translations ?? [])
     .map((t, i) => ({ service: t.service, text: t.translation, position: i + 1 }))
@@ -102,11 +140,13 @@ function CopyActions({ query, output }: { query: string; output?: XlateOutput })
 
   return (
     <ActionPanel>
-      {first ? (
+      {onTranslate ? (
+        <Action title="Translate" icon={Icon.Globe} onAction={onTranslate} />
+      ) : first ? (
         <Action.CopyToClipboard title={`Copy ${first.service}`} content={first.text} />
-      ) : (
-        <Action.CopyToClipboard title="Copy Query" content={query} />
-      )}
+      ) : current ? (
+        <Action.CopyToClipboard title="Copy Query" content={current.text} />
+      ) : null}
       <ActionPanel.Section>
         {results.map((r) => (
           <Action.CopyToClipboard
@@ -116,7 +156,7 @@ function CopyActions({ query, output }: { query: string; output?: XlateOutput })
             shortcut={r.position <= 9 ? { modifiers: ["ctrl"], key: String(r.position) as "1" } : undefined}
           />
         ))}
-        {first && <Action.CopyToClipboard title="Copy Query" content={query} />}
+        {current && (onTranslate || first) && <Action.CopyToClipboard title="Copy Query" content={current.text} />}
       </ActionPanel.Section>
     </ActionPanel>
   );

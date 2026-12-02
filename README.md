@@ -22,6 +22,8 @@ Type **Translate**, press Tab, enter the text, and press Return. Optionally Tab 
 | ⌃1 … ⌃9 | Copy translation 1 … 9                        |
 | ⌘K      | All copy actions, including the original text |
 
+To translate something else, type it into the search bar on the results page and press Return.
+
 ### Translate the selection
 
 Pass `__SELECTION__` as the text to translate whatever is selected in the app you were using:
@@ -30,4 +32,4 @@ Pass `__SELECTION__` as the text to translate whatever is selected in the app yo
 tinycast://extensions/xlate/translate?arguments=%7B%22text%22%3A%22__SELECTION__%22%7D
 ```
 
-In Tinycast, save this as a quicklink with a shortcut, or run it with `open -g '…'`.
+In Tinycast, save this as a quicklink with a shortcut, or run it with `open -g '…'`. If nothing is selected, type the text instead and press Return.
