@@ -1,0 +1,4 @@
+node_modules/
+dist/
+assets/xlate
+raycast-env.d.ts

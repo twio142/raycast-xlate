@@ -1,0 +1,154 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "xlate",
+  "title": "Xlate",
+  "description": "Translate text with several services at once",
+  "icon": "icon.png",
+  "author": "local",
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "translate",
+      "title": "Translate",
+      "description": "Translate text with xlate and compare the results from each service",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text",
+          "placeholder": "Text",
+          "required": true
+        },
+        {
+          "name": "source",
+          "type": "dropdown",
+          "placeholder": "From",
+          "required": false,
+          "data": [
+            {
+              "title": "English",
+              "value": "en"
+            },
+            {
+              "title": "Chinese Simplified",
+              "value": "zh-Hans"
+            },
+            {
+              "title": "German",
+              "value": "de"
+            },
+            {
+              "title": "Japanese",
+              "value": "ja"
+            },
+            {
+              "title": "Korean",
+              "value": "ko"
+            },
+            {
+              "title": "French",
+              "value": "fr"
+            },
+            {
+              "title": "Spanish",
+              "value": "es"
+            },
+            {
+              "title": "Italian",
+              "value": "it"
+            }
+          ]
+        },
+        {
+          "name": "target",
+          "type": "dropdown",
+          "placeholder": "To",
+          "required": false,
+          "data": [
+            {
+              "title": "English",
+              "value": "en"
+            },
+            {
+              "title": "Chinese Simplified",
+              "value": "zh-Hans"
+            },
+            {
+              "title": "German",
+              "value": "de"
+            },
+            {
+              "title": "Japanese",
+              "value": "ja"
+            },
+            {
+              "title": "Korean",
+              "value": "ko"
+            },
+            {
+              "title": "French",
+              "value": "fr"
+            },
+            {
+              "title": "Spanish",
+              "value": "es"
+            },
+            {
+              "title": "Italian",
+              "value": "it"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "deeplApiKey",
+      "title": "DeepL API Key",
+      "description": "Passed to xlate as DEEPL_API_KEY. Leave empty to use settings.json.",
+      "type": "password",
+      "required": false
+    },
+    {
+      "name": "googleApiKey",
+      "title": "Google API Key",
+      "description": "Passed to xlate as GOOGLE_API_KEY. Leave empty to use settings.json.",
+      "type": "password",
+      "required": false
+    },
+    {
+      "name": "youdaoAppId",
+      "title": "Youdao App ID",
+      "description": "Passed to xlate as YOUDAO_APP_ID. Leave empty to use settings.json.",
+      "type": "password",
+      "required": false
+    },
+    {
+      "name": "youdaoAppSecret",
+      "title": "Youdao App Secret",
+      "description": "Passed to xlate as YOUDAO_APP_SECRET. Leave empty to use settings.json.",
+      "type": "password",
+      "required": false
+    },
+    {
+      "name": "openaiApiKey",
+      "title": "OpenAI API Key",
+      "description": "Passed to xlate as OPENAI_API_KEY. Leave empty to use settings.json.",
+      "type": "password",
+      "required": false
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop"
+  },
+  "dependencies": {
+    "@raycast/api": "^1.x"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "typescript": "^5"
+  }
+}
