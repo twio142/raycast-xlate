@@ -1,7 +1,9 @@
 import type { LaunchProps } from '@raycast/api';
 import type { XlateOutput } from './xlate';
-import { Action, ActionPanel, getSelectedText, Icon, List, showToast, Toast } from '@raycast/api';
+import { getSelectedText, Icon, List, showToast, Toast } from '@raycast/api';
 import { useEffect, useRef, useState } from 'react';
+import { isLanguage, isSwap, languageName, retarget, sameLanguage } from './lang';
+import { literal, ResultActions, translationsMarkdown } from './results';
 import { runXlate } from './xlate';
 
 interface Args { text: string, source: string, target: string }
@@ -14,50 +16,14 @@ type State = { status: 'running' } | { status: 'done', output: XlateOutput } | {
 // The text being shown on the left and its results on the right.
 interface Current { text: string, from: string, to: string, state: State }
 
-function sameLanguage(a: string, b: string): boolean {
-  try {
-    return Intl.getCanonicalLocales(a)[0] === Intl.getCanonicalLocales(b)[0];
-  } catch {
-    return a.toLowerCase() === b.toLowerCase();
-  }
-}
-
 // "/<code> <text>": a language tag, then whitespace, then the text to translate.
 const PREFIX = /^\s*\/([A-Z]{2,3}(?:-[A-Z0-9]{2,8})*)\s+(\S[\s\S]*)$/i;
-
-// A code counts only if it names a known language, so "/usr something" is translated as typed.
-function isLanguage(code: string): boolean {
-  try {
-    const [canonical] = Intl.getCanonicalLocales(code);
-    return new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(canonical) !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 function targetPrefix(input: string): { target: string, text: string } | undefined {
   const match = PREFIX.exec(input);
   if (!match || !isLanguage(match[1]))
     return undefined;
   return { target: match[1], text: match[2] };
-}
-
-// "/<code>" on its own: re-translate the text already on screen into that language.
-const RETARGET = /^\s*\/([A-Z]{2,3}(?:-[A-Z0-9]{2,8})*)\s*$/i;
-
-function retarget(input: string): string | undefined {
-  const match = RETARGET.exec(input);
-  return match && isLanguage(match[1])
-    ? match[1]
-    : undefined;
-}
-
-function languageName(code: string): string {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
 }
 
 function errorMessage(err: unknown): string {
@@ -112,7 +78,7 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
       const shownFrom = output?.source_lang ?? current?.from;
       const shownTo = output?.target_lang ?? current?.to;
 
-      if (current && /^\s*\/swap\s*$/i.test(input)) {
+      if (current && isSwap(input)) {
         const first = output?.translations.find(t => t.translation !== null)?.translation;
         if (!output || !first)
           return noop('Nothing to swap');
@@ -261,7 +227,7 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
               : ''}
             />
           )}
-          actions={<ResultActions onTranslate={() => translate(searchText)} current={current} output={output} />}
+          actions={<ResultActions onTranslate={() => translate(searchText)} query={current?.text} output={output} />}
         />
       )}
       {current && (
@@ -275,7 +241,7 @@ export default function Command(props: LaunchProps<{ arguments: Args }>) {
               ]
             : undefined}
           detail={<List.Item.Detail markdown={detailMarkdown(current.state)} />}
-          actions={<ResultActions current={current} output={output} />}
+          actions={<ResultActions query={current.text} output={output} />}
         />
       )}
     </List>
@@ -287,72 +253,5 @@ function detailMarkdown(state: State): string {
     return 'Translating…';
   if (state.status === 'failed')
     return literal(state.message);
-  return state.output.translations
-    .map((t, i) => {
-      const body = t.translation !== null
-        ? literal(t.translation)
-        : `⚠ ${literal(t.error ?? 'No translation')}`;
-      const label = i < 9
-        ? `*${literal(t.service)} · ⌃${i + 1}*`
-        : `*${literal(t.service)}*`;
-      return `${body}\n\n${label}`;
-    })
-    .join('\n\n---\n\n');
-}
-
-// Return translates when there is typed text (onTranslate), otherwise copies the first translation.
-// ⌃1–⌃9 copy the current results either way.
-function ResultActions({
-  onTranslate,
-  current,
-  output,
-}: {
-  onTranslate?: () => void
-  current?: Current
-  output?: XlateOutput
-}) {
-  // Keep each result's panel position, so ⌃n matches the number shown in the panel.
-  const results = (output?.translations ?? [])
-    .map((t, i) => ({ service: t.service, text: t.translation, position: i + 1 }))
-    .filter((r): r is { service: string, text: string, position: number } => r.text !== null);
-  const first = results[0];
-
-  return (
-    <ActionPanel>
-      {onTranslate
-        ? (
-            <Action title="Translate" icon={Icon.Globe} onAction={onTranslate} />
-          )
-        : first
-          ? (
-              <Action.CopyToClipboard title={`Copy ${first.service}`} content={first.text} />
-            )
-          : current
-            ? (
-                <Action.CopyToClipboard title="Copy Query" content={current.text} />
-              )
-            : null}
-      <ActionPanel.Section>
-        {results.map(r => (
-          <Action.CopyToClipboard
-            key={r.position}
-            title={`Copy ${r.service}`}
-            content={r.text}
-            shortcut={r.position <= 9
-              ? {
-                  modifiers: ['ctrl'],
-                  key: String(r.position) as '1',
-                }
-              : undefined}
-          />
-        ))}
-        {current && (onTranslate || first) && <Action.CopyToClipboard title="Copy Query" content={current.text} />}
-      </ActionPanel.Section>
-    </ActionPanel>
-  );
-}
-
-// Escape Markdown so the text is shown literally, keeping line breaks.
-function literal(text: string): string {
-  return text.replace(/[\\`*_{}[\]()#+\-.!|<>~&]/g, '\\$&').replace(/\n/g, '  \n');
+  return translationsMarkdown(state.output);
 }

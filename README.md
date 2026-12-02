@@ -44,3 +44,9 @@ tinycast://extensions/xlate/translate?arguments=%7B%22text%22%3A%22__SELECTION__
 ```
 
 In Tinycast, save this as a quicklink with a shortcut, or run it with `open -g '…'`. If nothing is selected, type the text instead and press Return.
+
+### Translation history
+
+Run **Translation History** to browse past translations, newest first. It reads xlate's own history file (`$XDG_DATA_HOME/xlate/history.jsonl`, or `~/.local/share/xlate/history.jsonl`) and only calls xlate when you run a command. Type to filter by the original text or any translation. Return copies the first translation, ⌃1–⌃9 copy each service's result. The list is empty when `history` is `false` in `settings.json`.
+
+Type `/<code>` (e.g. `/ja`) or `/swap` to act on the selected entry: the list stops filtering and the entry shows what Return will do. Return re-translates the entry's text into that language, or translates its first result back into the source language, and the new result appears at the top of the list.

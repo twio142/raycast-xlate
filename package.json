@@ -100,6 +100,12 @@
           ]
         }
       ]
+    },
+    {
+      "name": "history",
+      "title": "Translation History",
+      "description": "Browse past xlate translations and copy their results",
+      "mode": "view"
     }
   ],
   "preferences": [
